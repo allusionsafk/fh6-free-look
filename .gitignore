@@ -3,4 +3,5 @@
 *.zip
 *.manifest.json
 game-folder.txt
+look-limit.txt
 /dist/

@@ -5,15 +5,23 @@ Click the right stick (R3) in Forza Horizon 6 to switch between two ways of look
 | | Right stick does |
 |---|---|
 | **Free look off** (start) | the usual look left, look right, look behind |
-| **Free look on** | moves your view smoothly in every direction, up and down included. Let go to face forward |
+| **Free look on** | moves your view smoothly inside the car, up and down included. Let go to face forward |
 
 One short buzz means on, two mean off.
 
-> **Status: experimental, not yet confirmed in the game.** The logic passes its own tests, but it has not been tried in a running game.
+> **Status: experimental, not yet confirmed in the game.** An earlier version did not work: it pressed the wrong look keys and could push the view out of the car. This version fixes both and was checked against recordings of the game, not yet in the game itself.
 
 ## How it works
 
-Forza has a mouse free look: hold the right mouse button and move the mouse. This tool reads your controller and sends that mouse movement for you. With free look off it presses the game's own look keys (A, D and S by default). It sends input only while Forza is the front window. It does not open or change the game's files or memory, and installs no driver.
+Forza has a mouse free look: hold the right mouse button and move the mouse. This tool reads your controller and sends that mouse movement for you. With free look off it presses the game's own look keys (the left, right and down arrow keys by default). It sends input only while Forza is the front window. It does not open or change the game's files or memory, and installs no driver.
+
+### Staying inside the car
+
+Forza cuts to an outside camera when you look too far round. A player of another tool put that at about 85 degrees to each side. The tool finds the limit by itself: on your first full push it reaches a little further each moment, notices when the car's dark roof disappears from the picture, comes back in and remembers the limit for that side in `look-limit.txt`. To do this it looks at a tiny copy (160 x 100) of the Forza window. Nothing is saved or sent.
+
+This needs daylight and a car with a roof. Otherwise it changes nothing. It cannot show you the rear window from inside, because the game leaves the car before that.
+
+If the view does not turn at all, or the outside cameras still appear, the tool buzzes four times and says in its window which game setting is probably wrong.
 
 ## Use
 
@@ -33,7 +41,7 @@ Optional:
 - Move **Horn** off R3. Otherwise it honks when you switch.
 - Turn **Data Out** on, address `127.0.0.1`, port `5607`. The tool then knows when you are driving, so the stick doesn't also move menus and the map.
 
-Leave the keyboard look keys at A, D, S and W. While the look directions are unbound, the right stick only looks around when this tool is running. To go back, choose your default controller layout again.
+Leave the keyboard look keys on the arrow keys. While the look directions are unbound, the right stick only looks around when this tool is running. To go back, choose your default controller layout again.
 
 ## Settings
 
@@ -41,7 +49,10 @@ Run it from PowerShell to change these, for example `.\FreeLook.ps1 -RangeX 1800
 
 | Option | Default | Meaning |
 |---|---|---|
-| `-RangeX` | 1400 | how far a full push looks sideways, in mouse counts |
+| `-RangeX` | found by itself | how far a full push looks sideways, in mouse counts. Setting it turns the search off |
+| `-Relearn` | off | forget the saved limits and search again |
+| `-NoWatch` | off | never look at the picture; use a fixed range |
+| `-LookKeys` | `Left,Right,Down` | the game's keys for look left, right and back |
 | `-RangeY` | 450 | how far a full push looks up or down |
 | `-Deadzone` | 0.18 | how far the stick must move first |
 | `-SmoothMs` | 90 | smoothing; lower is snappier |
@@ -50,7 +61,7 @@ Run it from PowerShell to change these, for example `.\FreeLook.ps1 -RangeX 1800
 | `-NoBuzz` | off | no controller buzz |
 | `-DataOutPort` | 5607 | must match the game; 0 turns this off |
 
-The ranges are starting guesses. How far you can turn is up to the game, so looking straight out of the back may not be possible. `.\FreeLook.ps1 -SelfTest` runs the tests.
+`.\FreeLook.ps1 -SelfTest` runs the tests.
 
 ## Risk
 
