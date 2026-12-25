@@ -1,7 +1,4 @@
-*.modelbin
-*.materialbin
-*.zip
-*.manifest.json
-game-folder.txt
-look-limit.txt
-/dist/
+obj/
+dist/
+*.tmp
+__pycache__/
