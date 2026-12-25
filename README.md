@@ -2,7 +2,7 @@
 
 Look around inside the car in Forza Horizon 6. Click the right stick (R3) in the driver's view, then use the stick: mirrors, blind spots, up, down, and over your shoulder out of the back. Click again and the stick does what it always did.
 
-> **Status:** seen working in the game on build 6.498.592.0, in an Audi RS 6 Avant and a Ferrari F50. 0.5.1 changes how your head moves when you look back, and that part is not yet confirmed in the game.
+> **Status:** seen working in the game on build 6.498.592.0, in an Audi RS 6 Avant and a Ferrari F50. Later recordings also show it in an Audi RS 4 Avant, Audi RS 3 Sedan, BAC Mono and Aston Martin Valkyrie. 0.5.2 limits how fast your head turns (360 degrees a second), because faster turns smeared with DLSS and frame generation. That limit is not yet confirmed in the game. You can change it under "Fastest turn" in the add-on's settings.
 
 ## Install
 

@@ -32,7 +32,7 @@ constexpr double DEG = 3.14159265358979 / 180;
 typedef void *(*Getter)(void *, void *);
 
 // ---- settings (kept in ReShade.ini) ----
-struct { float side = 150, up = 45, down = 40, lean = 0.28f, smooth = 0.16f, curve = 1.4f; bool invert = false, buzz = true, enabled = true; } cfg;
+struct { float side = 150, up = 45, down = 40, lean = 0.28f, smooth = 0.16f, speed = 360, curve = 1.4f; bool invert = false, buzz = true, enabled = true; } cfg;
 void say(const std::string &s, bool bad = false) { reshade::log::message(bad ? reshade::log::level::warning : reshade::log::level::info, s.c_str()); }
 std::string headline = "Waiting for the game.";
 void state(const char *s) { if (headline != s) { headline = s; say(s); } }
@@ -45,9 +45,11 @@ const char *at(const void *p, size_t o) { return static_cast<const char *>(p) + 
 // ---- the look itself ----
 struct Mat { float v[16]; };
 struct Look { double yaw = 0, pitch = 0, vy = 0, vp = 0; // where the head is, and how fast it turns
-    void step(double ty, double tp, double dt, double tau) { // critically damped: quick, no overshoot, no jerk
-        if (tau < 0.005) { yaw = ty; pitch = tp; vy = vp = 0; return; }
-        double w = 2 / tau, e = exp(-w * dt); auto one = [&](double &x, double &v, double t) { double d = x - t, k = (v + w * d) * dt; v = (v - w * k) * e; x = t + (d + k) * e; };
+    // Critically damped: quick, no overshoot, no jerk. Never faster than `most` per second: DLSS and frame generation build each picture from the ones before,
+    // and a view that jumps 20-30 degrees between two pictures leaves them nothing to build on, so the scenery outside smears and doubles.
+    void step(double ty, double tp, double dt, double tau, double most) {
+        if (tau < 0.005) { yaw += std::clamp(ty - yaw, -most * dt, most * dt); pitch += std::clamp(tp - pitch, -most * dt, most * dt); vy = vp = 0; return; }
+        double w = 2 / tau, e = exp(-w * dt), far_ = most * tau; auto one = [&](double &x, double &v, double t) { t = x + std::clamp(t - x, -far_, far_); double d = x - t, k = (v + w * d) * dt; v = (v - w * k) * e; x = t + (d + k) * e; };
         one(yaw, vy, ty); one(pitch, vp, tp); if (ty == 0 && tp == 0 && fabs(yaw) < 0.05 * DEG && fabs(pitch) < 0.05 * DEG) yaw = pitch = vy = vp = 0;
     }
 };
@@ -208,16 +210,16 @@ void onPresent(reshade::api::effect_runtime *) {
     if (cfg.enabled && !menu && focused() && !(seat && freeOn)) look(x, y, driving); else look(0, 0, false);
     // Free look on, stick pushed, and the game left the driver's seat: its own look actions are still on the stick.
     bool pushed = freeOn && r > 0.5; if (pushed && seat) pushedAt = t; if (!seat && !driving && pushed && !glance.dir && t - pushedAt < 0.3 && !stickTold) { stickTold = true; state("The game still moves its own cameras with the right stick. In Forza: Controls, Controller, remove Look Left, Look Right and Look Back from the right stick."); if (cfg.buzz) buzzLeft = 4; }
-    if (!seat) head = Look(); else head.step(ty, tp, dt, cfg.smooth); aLean = cfg.lean; aYaw = head.yaw; aPitch = head.pitch;
+    if (!seat) head = Look(); else head.step(ty, tp, dt, cfg.smooth, cfg.speed * DEG); aLean = cfg.lean; aYaw = head.yaw; aPitch = head.pitch;
     buzz(t);
     static bool told; if (!writeBack && !told) { told = true; say("The game builds on its own last view, so only the drawn view is turned."); }
 }
 void onOverlay(reshade::api::effect_runtime *) {
     ImGui::TextWrapped("%s", headline.c_str()); if (guard.blocked && exists(guard.off) && ImGui::Button("Try again")) { DeleteFileW(guard.off.c_str()); state("Free look will try again the next time you start the game."); } ImGui::TextWrapped("Camera: %s   Free look: %s   Controller: %s", camName.empty() ? "-" : camName.c_str(), freeOn ? "on" : "off", pad.use >= 0 ? "found" : "none"); bool c = false;
     auto f = [&](const char *key, const char *label, float &v, float a, float b, const char *fmt) { if (ImGui::SliderFloat(label, &v, a, b, fmt)) { v = std::clamp(v, a, b); reshade::set_config_value(nullptr, "FREELOOK", key, v); } }; auto b = [&](const char *key, const char *label, bool &v) { if (ImGui::Checkbox(label, &v)) { reshade::set_config_value(nullptr, "FREELOOK", key, v); c = true; } };
-    b("Enabled", "Enabled", cfg.enabled); f("Side", "How far to the side", cfg.side, 60, 170, "%.0f degrees"); f("Up", "How far up", cfg.up, 10, 80, "%.0f degrees"); f("Down", "How far down", cfg.down, 10, 70, "%.0f degrees"); f("Lean", "Lean when looking back", cfg.lean, 0, 0.35f, "%.2f m"); f("Smooth", "Smoothness", cfg.smooth, 0, 0.4f, "%.2f s"); f("Curve", "Fine control near the middle", cfg.curve, 1, 3, "%.1f"); b("Invert", "Invert up and down", cfg.invert); b("Buzz", "Buzz when switching", cfg.buzz);
+    b("Enabled", "Enabled", cfg.enabled); f("Side", "How far to the side", cfg.side, 60, 170, "%.0f degrees"); f("Up", "How far up", cfg.up, 10, 80, "%.0f degrees"); f("Down", "How far down", cfg.down, 10, 70, "%.0f degrees"); f("Lean", "Lean when looking back", cfg.lean, 0, 0.35f, "%.2f m"); f("Smooth", "Smoothness", cfg.smooth, 0, 0.4f, "%.2f s"); f("Speed", "Fastest turn (lower = less smearing)", cfg.speed, 120, 1500, "%.0f degrees per second"); f("Curve", "Fine control near the middle", cfg.curve, 1, 3, "%.1f"); b("Invert", "Invert up and down", cfg.invert); b("Buzz", "Buzz when switching", cfg.buzz);
 }
-void loadSettings() { auto f = [](const char *k, float &v, float a, float b) { reshade::get_config_value(nullptr, "FREELOOK", k, v); v = std::isfinite(v) ? std::clamp(v, a, b) : a; }; auto b = [](const char *k, bool &v) { reshade::get_config_value(nullptr, "FREELOOK", k, v); }; f("Side", cfg.side, 60, 170); f("Up", cfg.up, 10, 80); f("Down", cfg.down, 10, 70); f("Lean", cfg.lean, 0, 0.35f); f("Smooth", cfg.smooth, 0, 0.4f); f("Curve", cfg.curve, 1, 3); b("Invert", cfg.invert); b("Buzz", cfg.buzz); b("Enabled", cfg.enabled); }
+void loadSettings() { auto f = [](const char *k, float &v, float a, float b) { reshade::get_config_value(nullptr, "FREELOOK", k, v); v = std::isfinite(v) ? std::clamp(v, a, b) : a; }; auto b = [](const char *k, bool &v) { reshade::get_config_value(nullptr, "FREELOOK", k, v); }; f("Side", cfg.side, 60, 170); f("Up", cfg.up, 10, 80); f("Down", cfg.down, 10, 70); f("Lean", cfg.lean, 0, 0.35f); f("Smooth", cfg.smooth, 0, 0.4f); f("Speed", cfg.speed, 120, 1500); f("Curve", cfg.curve, 1, 3); b("Invert", cfg.invert); b("Buzz", cfg.buzz); b("Enabled", cfg.enabled); }
 } // namespace
 
 BOOL WINAPI DllMain(HMODULE m, DWORD why, LPVOID ending) {
