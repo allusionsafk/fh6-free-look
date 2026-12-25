@@ -32,7 +32,7 @@ constexpr double DEG = 3.14159265358979 / 180;
 typedef void *(*Getter)(void *, void *);
 
 // ---- settings (kept in ReShade.ini) ----
-struct { float side = 150, up = 45, down = 40, lean = 0.20f, smooth = 0.16f, curve = 1.4f; bool invert = false, buzz = true, enabled = true; } cfg;
+struct { float side = 150, up = 45, down = 40, lean = 0.28f, smooth = 0.16f, curve = 1.4f; bool invert = false, buzz = true, enabled = true; } cfg;
 void say(const std::string &s, bool bad = false) { reshade::log::message(bad ? reshade::log::level::warning : reshade::log::level::info, s.c_str()); }
 std::string headline = "Waiting for the game.";
 void state(const char *s) { if (headline != s) { headline = s; say(s); } }
@@ -56,10 +56,11 @@ void turn(const Mat &in, double yaw, double pitch, double leanMax, Mat &out, dou
     double r[3], u[3], f[3], p[3], R[3], U[3], F[3], H[3]; for (int i = 0; i < 3; i++) { r[i] = in.v[4 * i]; u[i] = in.v[4 * i + 1]; f[i] = in.v[4 * i + 2]; }
     for (int i = 0; i < 3; i++) p[i] = -(in.v[12] * r[i] + in.v[13] * u[i] + in.v[14] * f[i]);
     double cy = cos(yaw), sy = sin(yaw), cp = cos(pitch), sp = sin(pitch);
-    // The eyes swing round the neck. Past 40 degrees the shoulders come along: the head moves sideways and forward, or the headrest would fill the view.
-    // These amounts were chosen by tracing the path through the cabins of 45 cars: the head stays clear of the seat in 19 of 20 cases.
-    double t = std::clamp((fabs(yaw) / DEG - 40) / 90, 0.0, 1.0), lean = leanMax * t * t * (3 - 2 * t) * (yaw < 0 ? -1 : 1);
-    for (int i = 0; i < 3; i++) { H[i] = f[i] * cy + r[i] * sy; R[i] = r[i] * cy - f[i] * sy; F[i] = H[i] * cp + u[i] * sp; U[i] = u[i] * cp - H[i] * sp; move[i] = 0.06 * (H[i] - f[i]) + lean * r[i] + 1.1 * fabs(lean) * f[i]; }
+    // The eyes swing round the neck. Past 40 degrees the shoulders come along: the head moves forward, away from the headrest, or the seat would fill the view.
+    // Only forward: 0.5 also leaned sideways, and in low cars that put the head through the driver's window. Tracing the path through the cabins of a quarter
+    // of the game's cars, both seats and both ways: 28 cm forward and nothing sideways keeps clear of the glass best and has the least seat in view.
+    double t = std::clamp((fabs(yaw) / DEG - 40) / 90, 0.0, 1.0), lean = leanMax * t * t * (3 - 2 * t);
+    for (int i = 0; i < 3; i++) { H[i] = f[i] * cy + r[i] * sy; R[i] = r[i] * cy - f[i] * sy; F[i] = H[i] * cp + u[i] * sp; U[i] = u[i] * cp - H[i] * sp; move[i] = 0.06 * (H[i] - f[i]) + lean * f[i]; }
     for (int i = 0; i < 3; i++) { out.v[4 * i] = (float)R[i]; out.v[4 * i + 1] = (float)U[i]; out.v[4 * i + 2] = (float)F[i]; out.v[4 * i + 3] = in.v[4 * i + 3]; p[i] += move[i]; }
     out.v[12] = -(float)(p[0] * R[0] + p[1] * R[1] + p[2] * R[2]); out.v[13] = -(float)(p[0] * U[0] + p[1] * U[1] + p[2] * U[2]); out.v[14] = -(float)(p[0] * F[0] + p[1] * F[1] + p[2] * F[2]); out.v[15] = in.v[15];
 }
@@ -75,7 +76,7 @@ struct Code { void **table; int n, view, posD; std::vector<int> posF; };
 std::vector<Code> codes; bool searched = false; const char *image, *imageEnd;
 char *cam = nullptr; void **original = nullptr; void *copy[MAXM + 1]; Getter oView, oPosF, oPosD; bool writeBack = true;
 SRWLOCK lock = SRWLOCK_INIT; Mat src, shown, clean; double srcPos[4], shownPos[4], cleanPos[4]; int echo = 0; bool turned = false; unsigned doneAt = 0; // all guarded by lock
-std::atomic<unsigned> frames{0}, moving{0}; std::atomic<double> aYaw{0}, aPitch{0}, aLean{0.2};
+std::atomic<unsigned> frames{0}, moving{0}; std::atomic<double> aYaw{0}, aPitch{0}, aLean{0.28};
 
 void view(char *self, Mat *m, double *p) { // called by the renderer, several times per picture: always the same answer within one picture
     AcquireSRWLockExclusive(&lock);

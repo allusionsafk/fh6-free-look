@@ -2,7 +2,7 @@
 
 Look around inside the car in Forza Horizon 6. Click the right stick (R3) in the driver's view, then use the stick: mirrors, blind spots, up, down, and over your shoulder out of the back. Click again and the stick does what it always did.
 
-> **Status: not yet confirmed in the running game.** Version 0.4.0 made the game close at the splash screen. 0.5.0 no longer does what most likely caused that, and passes its tests in a stand-in game with the real ReShade.
+> **Status:** seen working in the game on build 6.498.592.0, in an Audi RS 6 Avant and a Ferrari F50. 0.5.1 changes how your head moves when you look back, and that part is not yet confirmed in the game.
 
 ## Install
 
@@ -32,11 +32,13 @@ The game keeps one camera object, and the renderer asks it for the view through 
 
 It does not change the game's files or its program, on disk or in memory, and the tests check that byte for byte. Only that one camera object is changed. If a game update changes the camera, the add-on stays off and says so in its settings page and in `ReShade.log`.
 
-When you look back, your head leans sideways and forward, as it would in a real car. Otherwise the headrest fills the view. The amount was chosen by tracing the path through the cabins of 45 cars: in 4 to 7% of cases the head still brushes the seat or trim.
+When you look back, your head comes forward off the seat, or the headrest would fill the view. It does not lean sideways, so it stays inside the window. The amount was chosen by tracing the path through the cabins of a quarter of the game's cars.
+
+The game leaves out seats, rear doors or the rear wall in many cars' driver's view, because nobody could look back. [Real Mirrors](https://github.com/allusionsafk/fh6-real-mirrors) 0.4 and later switches them on. Without it you will see holes in some cars.
 
 ## Not known yet
 
-- How it looks in the running game, and whether some cabins have parts missing behind the seats.
+- How it looks in other cars.
 - Online, the world keeps moving behind the pause menu, so free look may keep the right stick there. Click R3 before opening a menu.
 
 ## Risk
