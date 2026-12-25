@@ -15,26 +15,29 @@ One short buzz means on, two mean off.
 
 Forza has a mouse free look: hold the right mouse button and move the mouse. This tool reads your controller and sends that mouse movement for you. With free look off it presses the game's own look keys (A, D and S by default). It sends input only while Forza is the front window. It does not open or change the game's files or memory, and installs no driver.
 
-## Set up once in the game
-
-Setting names are from the game's text; their place in the menus may differ.
-
-1. **Advanced Controls > Mouse Free Look:** On.
-2. **Controls > Remap your input device**, in a custom controller profile: check that steering, throttle, brake and gears are filled in. Then clear **Look Left, Look Right, Look Forward and Look Back** from the right stick, and move **Horn** off R3.
-3. Leave the keyboard look keys at A, D, S and W.
-4. Recommended: turn **Data Out** on, address `127.0.0.1`, port `5607`. The tool then knows when you are driving and leaves menus and the map alone.
-
-To go back, choose your default controller layout again. While the look directions are cleared, the right stick only looks around when this tool is running.
-
 ## Use
 
-Needs [PowerShell 7](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows) and an Xbox-compatible controller.
+1. Download the zip and unzip it.
+2. Double-click **Start**. Windows may ask whether to run it, because it came from the internet.
+3. Leave the window open and play. While driving, click R3.
 
-```powershell
-.\FreeLook.ps1
-```
+It stops when Forza closes, or when you press F8. Nothing is installed, so removing it means deleting the folder.
 
-F8 stops it. It also stops by itself after Forza closes.
+## Set up once in the game
+
+1. **Advanced Controls:** turn **Mouse Free Look** on.
+2. **Controls > Controller:** highlight **Look Left** and press **X (Unbind)**. Do the same for **Look Right**, **Look Back** and **Look Forward**, then save with the Menu button.
+
+Optional:
+
+- Move **Horn** off R3. Otherwise it honks when you switch.
+- Turn **Data Out** on, address `127.0.0.1`, port `5607`. The tool then knows when you are driving, so the stick doesn't also move menus and the map.
+
+Leave the keyboard look keys at A, D, S and W. While the look directions are unbound, the right stick only looks around when this tool is running. To go back, choose your default controller layout again.
+
+## Settings
+
+Run it from PowerShell to change these, for example `.\FreeLook.ps1 -RangeX 1800`. You need an Xbox-compatible controller.
 
 | Option | Default | Meaning |
 |---|---|---|

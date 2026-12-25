@@ -1,5 +1,7 @@
 <#
-FH6 Free Look: click the right stick (R3) to switch between two ways of looking around in Forza Horizon 6.
+FH6 Free Look. Most people only need to double-click Start.cmd. Works in the PowerShell that Windows includes.
+
+Click the right stick (R3) to switch between two ways of looking around in Forza Horizon 6.
 
   Free look OFF (start)  stick left / right / back = the game's own look left, look right, look behind
   Free look ON           the stick moves your view smoothly in every direction, up and down included; let go to face forward
@@ -7,9 +9,9 @@ FH6 Free Look: click the right stick (R3) to switch between two ways of looking 
 It reads the controller with Windows' own XInput and sends ordinary keyboard and mouse input, only while Forza is the front window.
 It does not open, read or change the game's files or memory. One short buzz = on, two = off. F8 stops it.
 
-Set up once in the game (see README): Mouse Free Look On, clear the four Look directions from the right stick, move Horn off R3.
+Set up once in the game: Mouse Free Look On, and clear the four Look directions from the right stick. README has the rest.
 #>
-param([int]$RangeX = 1400, [int]$RangeY = 450, [double]$Deadzone = 0.18, [double]$Curve = 1.5, [int]$SmoothMs = 90, [switch]$InvertY, [switch]$StartOn, [switch]$NoBuzz, [int]$DataOutPort = 5607, [switch]$SelfTest)
+param([int]$RangeX = 1400, [int]$RangeY = 450, [double]$Deadzone = 0.18, [double]$Curve = 1.5, [int]$SmoothMs = 90, [switch]$InvertY, [switch]$StartOn, [switch]$NoBuzz, [int]$DataOutPort = 5607, [switch]$SelfTest, [switch]$Friendly) # Friendly = started by double-click
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
 using System; using System.Runtime.InteropServices; using System.Threading; using System.Diagnostics; using System.Net; using System.Net.Sockets;
@@ -64,17 +66,18 @@ public static class FreeLook {
     static bool Running() { var a = Process.GetProcessesByName("forzahorizon6"); foreach (var p in a) p.Dispose(); return a.Length > 0; }
     static void Buzz(uint pad, int times) { ThreadPool.QueueUserWorkItem(_ => { for (int k = 0; k < times; k++) { var v = new Vib { L = 26000, R = 26000 }; XInputSetState(pad, ref v); Thread.Sleep(110); v = new Vib(); XInputSetState(pad, ref v); Thread.Sleep(90); } }); }
     public static string Run(LookMapper m, Toggle tog, bool invertY, bool buzz, int port) {
-        bool rmb = false, seenGame = false; ushort held = 0; int pad = -1; var w = Stopwatch.StartNew(); double last = 0, scan = -9, alive = -9; var gl = new Glance(); var gate = new DriveGate(); Socket udp = null; var buf = new byte[2048];
+        bool rmb = false, seenGame = false, toldPad = false, toldData = false; ushort held = 0; int pad = -1; var w = Stopwatch.StartNew(); double last = 0, scan = -9, alive = -9; var gl = new Glance(); var gate = new DriveGate(); Socket udp = null; var buf = new byte[2048];
         if (port > 0) try { udp = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp) { Blocking = false }; udp.Bind(new IPEndPoint(IPAddress.Loopback, port)); } catch (SocketException) { if (udp != null) udp.Dispose(); udp = null; Console.WriteLine("Data Out port " + port + " is used by another program; menus will not be detected."); }
         Action letGo = () => { if (rmb) { Mouse(0x10, 0, 0); rmb = false; } if (held != 0) { Key(held, true); held = 0; } gl.Key = 0; m.Reset(); };
         try {
             while ((GetAsyncKeyState(0x77) & 0x8000) == 0) {
                 Thread.Sleep(4); double t = w.Elapsed.TotalSeconds, dt = Math.Min(0.05, t - last); last = t;
-                if (t - alive > 3) { alive = t; bool r = Running(); if (r) seenGame = true; else if (seenGame) return "Forza closed, so free look stopped too."; }
-                if (pad < 0 && t - scan > 2) { scan = t; pad = FindPad(); }
+                if (t - alive > 3) { alive = t; bool r = Running(); if (r) { if (!seenGame) Console.WriteLine("Forza is running."); seenGame = true; } else if (seenGame) return "Forza closed, so free look stopped too."; }
+                if (pad < 0 && t - scan > 2) { scan = t; pad = FindPad(); if (pad >= 0) { Console.WriteLine("Controller found."); toldPad = false; } else if (!toldPad) { Console.WriteLine("No controller yet. Turn it on or plug it in; it will be picked up by itself."); toldPad = true; } }
                 State s = new State(); if (pad >= 0 && XInputGetState((uint)pad, out s) != 0) { pad = -1; s = new State(); }
                 if (udp != null) try { while (udp.Available > 0) gate.Packet(buf, udp.Receive(buf), t); } catch (SocketException) { }
                 bool r3 = (s.P.B & 0x80) != 0;
+                if (gate.Seen && !toldData) { toldData = true; Console.WriteLine("Data Out is on: menus and the map will be left alone."); }
                 if (!Front() || !gate.Driving(t)) { letGo(); tog.Forget(r3); continue; }
                 if (tog.Step(r3)) { letGo(); Console.WriteLine(tog.On ? "Free look ON" : "Free look OFF"); if (buzz && pad >= 0) Buzz((uint)pad, tog.On ? 1 : 2); }
                 double x = s.P.RX / 32767.0, y = s.P.RY / 32767.0;
@@ -103,9 +106,25 @@ if ($SelfTest) {
     $t = [Toggle]::new(); $a = $t.Step($true); $b = $t.Step($true); $c = $t.On; $null = $t.Step($false); $null = $t.Step($true); & $ok 'R3 switches once per click, not while held' ($a -and -not $b -and $c -and -not $t.On)
     $t = [Toggle]::new(); $t.Forget($true); & $ok 'an R3 click made in a menu does not switch' (-not $t.Step($true) -and -not $t.On)
     $d = [DriveGate]::new(); $x = $d.Driving(1); $d.Packet([byte[]](1, 0, 0, 0), 4, 2); $y = $d.Driving(2.1); $z = $d.Driving(3); $d.Packet([byte[]](0, 0, 0, 0), 4, 4); & $ok 'Data Out: acts when driving, not in menus or when packets stop' ($x -and $y -and -not $z -and -not $d.Driving(4.1))
+    & $ok 'a full circle of the stick reaches every glance and lets go' $($s = @{}; $g = [Glance]::new(); 0..359 | ForEach-Object { $s[[int]$g.Step([math]::Cos($_ * [math]::PI / 180), [math]::Sin($_ * [math]::PI / 180))] = 1 }; $null = $g.Step(0, 0); $s.Count -eq 4 -and $g.Key -eq 0)
     & $ok 'input structure is the size Windows expects' ([FreeLook]::InputSize() -eq 40)
     "Controller found: $([FreeLook]::FindPad())  (-1 = none connected right now)"; return
 }
 $t = [Toggle]::new(); $t.On = [bool]$StartOn
-"Ready. Click the right stick (R3) in Forza to switch free look on or off. F8 stops this tool."
-[FreeLook]::Run($m, $t, [bool]$InvertY, -not $NoBuzz, $DataOutPort)
+# only one copy at a time: two would both answer the stick
+$first = $false; $one = New-Object Threading.Mutex($true, 'Local\FH6FreeLook', [ref]$first); if (-not $first) { 'Free look is already running in another window.'; $one.Dispose(); return }
+if ($Friendly) {
+@"
+ONCE, in the game's settings:
+  1. Advanced Controls: turn Mouse Free Look on.
+  2. Controls > Controller: highlight Look Left and press X (Unbind).
+     Do the same for Look Right, Look Back and Look Forward, then save.
+  Optional: move Horn off R3 (otherwise it honks when you switch).
+  Optional: turn Data Out on, address 127.0.0.1, port $DataOutPort, so the
+  stick does not also move menus and the map.
+
+"@
+}
+"Ready. Leave this window open and play. While driving, click the right stick (R3):"
+"  one buzz = free look on, two buzzes = normal views. F8 stops it. It also stops when Forza closes."
+try { [FreeLook]::Run($m, $t, [bool]$InvertY, (-not $NoBuzz), $DataOutPort) } finally { $one.ReleaseMutex(); $one.Dispose() }
