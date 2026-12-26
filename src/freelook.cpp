@@ -4,11 +4,12 @@
 // object its own copy of its function table, in which those three return the game's view turned by the stick. The game still thinks it is in
 // the driver's seat, so it keeps drawing the cabin and everything outside that comes into view.
 // Nothing in the game's files, its program or Windows is changed, on disk or in memory: only that one object. Version 0.4 also changed the
-// table through which the game reads the controller, and the game closed at the splash screen. So this version leaves that alone, and the
+// table through which the game reads the controller, and the game closed at the splash screen, probably because of that. So this version leaves that alone, and the
 // three Look actions have to be taken off the right stick in the game's settings. With free look off, the add-on presses the look keys instead.
 // If a start fails while the add-on is busy, it stays off the next time (see Guard).
 //
-// The layout of the camera object was worked out by the authors of HorizonLens (github.com/DVS-code/HorizonLens-FH6). Thank you.
+// The layout of the camera object and the idea of giving it its own function table come from HorizonLens (github.com/DVS-code/HorizonLens-FH6), GPL-3.0.
+// Thank you. This file is GPL-3.0 as well.
 #define NOMINMAX
 #include <windows.h>
 #include <xinput.h>
@@ -111,9 +112,11 @@ template <size_t N> std::vector<const void *> find(const char *a, const char *e,
 
 struct Part { const char *a, *e; bool code, write; }; std::vector<Part> parts;
 bool inCode(const void *p) { for (auto &s : parts) if (s.code && p >= s.a && p < s.e) return true; return false; }
+bool readable(const char *a, const char *e) { while (a < e) { MEMORY_BASIC_INFORMATION i; if (!VirtualQuery(a, &i, sizeof i) || i.State != MEM_COMMIT || !(i.Protect & 0xEE) || (i.Protect & PAGE_GUARD)) return false; a = (const char *)i.BaseAddress + i.RegionSize; } return true; }
 void findCode(const char *program) { // the three functions, then the tables that list them. All in the running program, so it survives game updates that only move things.
     image = program; auto *nt = (const IMAGE_NT_HEADERS *)(image + ((const IMAGE_DOS_HEADER *)image)->e_lfanew); imageEnd = image + nt->OptionalHeader.SizeOfImage; auto *s = IMAGE_FIRST_SECTION(nt);
     for (int i = 0; i < nt->FileHeader.NumberOfSections; i++) parts.push_back({image + s[i].VirtualAddress, image + s[i].VirtualAddress + s[i].Misc.VirtualSize, !!(s[i].Characteristics & IMAGE_SCN_MEM_EXECUTE), !!(s[i].Characteristics & IMAGE_SCN_MEM_WRITE)});
+    parts.erase(std::remove_if(parts.begin(), parts.end(), [](const Part &p) { return !readable(p.a, p.e); }), parts.end());
     std::vector<const void *> v, f, d; auto add = [](auto &to, auto from) { to.insert(to.end(), from.begin(), from.end()); }; auto has = [](auto &l, const void *p) { return std::find(l.begin(), l.end(), p) != l.end(); };
     for (auto &p : parts) if (p.code) { add(v, find(p.a, p.e, SV)); add(f, find(p.a, p.e, SF)); add(d, find(p.a, p.e, SD)); }
     if (v.empty() || f.empty() || d.empty()) return;
@@ -179,24 +182,26 @@ void look(double x, double y, bool mayStart) { // easier to hold than to start, 
 struct { std::wstring busy, off; double until = 0; bool blocked = false; } guard; HMODULE self;
 bool exists(const std::wstring &f) { return GetFileAttributesW(f.c_str()) != INVALID_FILE_ATTRIBUTES; }
 void guardStart() { wchar_t b[MAX_PATH]; GetModuleFileNameW(self, b, MAX_PATH); std::wstring d = b; d = d.substr(0, d.rfind(L'.')); guard.busy = d + L".busy"; guard.off = d + L".off"; if (exists(guard.busy)) MoveFileExW(guard.busy.c_str(), guard.off.c_str(), MOVEFILE_REPLACE_EXISTING); guard.blocked = exists(guard.off); }
-void guardBusy(double until) { HANDLE h = CreateFileW(guard.busy.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr); if (h != INVALID_HANDLE_VALUE) CloseHandle(h); guard.until = std::max(guard.until, until); }
+bool guardBusy(double until) { HANDLE h = CreateFileW(guard.busy.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr); guard.until = std::max(guard.until, until); if (h == INVALID_HANDLE_VALUE) return false; CloseHandle(h); return true; }
 void guardDone() { if (guard.until) DeleteFileW(guard.busy.c_str()); guard.until = 0; }
 
 // ---- once per picture ----
 Look head; bool freeOn = false, menu = false; WORD was = 0; double lastT = 0, menuAt = 0, still = 0; unsigned movedAt = 0; std::string camName; bool stickTold = false; double pushedAt = -9;
 double clock_() { static LARGE_INTEGER f; if (!f.QuadPart) QueryPerformanceFrequency(&f); LARGE_INTEGER c; QueryPerformanceCounter(&c); return (double)c.QuadPart / f.QuadPart; }
 bool focused() { DWORD p = 0; GetWindowThreadProcessId(GetForegroundWindow(), &p); return testing() || p == GetCurrentProcessId(); }
+SRWLOCK turnLock = SRWLOCK_INIT; struct Turn { bool mine = TryAcquireSRWLockExclusive(&turnLock); ~Turn() { if (mine) ReleaseSRWLockExclusive(&turnLock); } }; // the game shows pictures from more than one thread: one at a time, the other skips its turn
 void onPresent(reshade::api::effect_runtime *) {
+    Turn one; if (!one.mine) return;
     double t = clock_(), dt = std::clamp(t - lastT, 0.0, 0.1); lastT = t; frames++;
     if (!searched) {
-        searched = true; guardStart(); if (guard.blocked) { state("Off, because the game closed unexpectedly the last time while free look was starting. Click Try again to use it from the next start."); return; }
-        guardBusy(t + 60); findCode((const char *)GetModuleHandleW(nullptr)); if (codes.empty()) { guardDone(); state("This game version stores its camera differently, so free look is off. It needs an update."); return; }
+        searched = true; guardStart(); if (guard.blocked) { state("Off, because the game closed the last time while free look was still starting. If you closed it yourself, that is fine: click Try again to use it from the next start. Until then, the right stick needs its three Look actions back."); return; }
+        if (!guardBusy(t + 60)) { guard.blocked = true; state("Off, because it cannot write its small safety file in the game folder."); return; } findCode((const char *)GetModuleHandleW(nullptr)); if (codes.empty()) { guardDone(); state("This game version stores its camera differently, so free look is off. It needs an update. Until then, the right stick needs its three Look actions back."); return; }
         char b[90]; snprintf(b, 90, "Camera code found: %d table(s), %d functions.", (int)codes.size(), codes[0].n); say(b);
     }
     if (guard.blocked || codes.empty()) return;
     if (guard.until && t > guard.until) { guardDone(); say("Running well."); }
     if (cam && peek<void *>(cam) != copy + 1) { cam = nullptr; head = Look(); aYaw = aPitch = 0; say("The game made a new camera."); }
-    if (!cam) { look(0, 0, false); camName.clear(); state("Looking for the camera. It appears once you are driving."); if (char *o = cfg.enabled ? findCamera(t) : nullptr) { guardBusy(t + 20); attach(o); if (cam) state("Ready. Click the right stick in the driver's view."); } if (!cam) return; }
+    if (!cam) { look(0, 0, false); camName.clear(); state("Looking for the camera. It appears once you are driving. If it never does, this game version is not supported."); if (char *o = cfg.enabled ? findCamera(t) : nullptr) { guardBusy(t + 20); attach(o); if (cam) state("Ready. Click the right stick in the driver's view."); } if (!cam) return; }
     if (std::string n = cameraName(cam); n != camName) { camName = n; say("Camera: " + n); }
     bool seat = camName == "DriverCam" || camName == "NoWheelDriverCam", driving = seat || camName == "FollowCam" || camName == "FollowCam2" || camName == "FollowCamExtended" || camName == "Hood" || camName == "BumperHigh";
     readPads(t); WORD now = pad.s.wButtons, hit = now & ~was; was = now;
@@ -215,6 +220,7 @@ void onPresent(reshade::api::effect_runtime *) {
     static bool told; if (!writeBack && !told) { told = true; say("The game builds on its own last view, so only the drawn view is turned."); }
 }
 void onOverlay(reshade::api::effect_runtime *) {
+    Turn one; if (!one.mine) return;
     ImGui::TextWrapped("%s", headline.c_str()); if (guard.blocked && exists(guard.off) && ImGui::Button("Try again")) { DeleteFileW(guard.off.c_str()); state("Free look will try again the next time you start the game."); } ImGui::TextWrapped("Camera: %s   Free look: %s   Controller: %s", camName.empty() ? "-" : camName.c_str(), freeOn ? "on" : "off", pad.use >= 0 ? "found" : "none"); bool c = false;
     auto f = [&](const char *key, const char *label, float &v, float a, float b, const char *fmt) { if (ImGui::SliderFloat(label, &v, a, b, fmt)) { v = std::clamp(v, a, b); reshade::set_config_value(nullptr, "FREELOOK", key, v); } }; auto b = [&](const char *key, const char *label, bool &v) { if (ImGui::Checkbox(label, &v)) { reshade::set_config_value(nullptr, "FREELOOK", key, v); c = true; } };
     b("Enabled", "Enabled", cfg.enabled); f("Side", "How far to the side", cfg.side, 60, 170, "%.0f degrees"); f("Up", "How far up", cfg.up, 10, 80, "%.0f degrees"); f("Down", "How far down", cfg.down, 10, 70, "%.0f degrees"); f("Lean", "Lean when looking back", cfg.lean, 0, 0.35f, "%.2f m"); f("Smooth", "Smoothness", cfg.smooth, 0, 0.4f, "%.2f s"); f("Speed", "Fastest turn (lower = less smearing)", cfg.speed, 120, 1500, "%.0f degrees per second"); f("Curve", "Fine control near the middle", cfg.curve, 1, 3, "%.1f"); b("Invert", "Invert up and down", cfg.invert); b("Buzz", "Buzz when switching", cfg.buzz);
