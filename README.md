@@ -2,7 +2,7 @@
 
 Look around inside the car in Forza Horizon 6. Click the right stick (R3) in the driver's view, then use the stick: mirrors, blind spots, up, down, and over your shoulder out of the back. Click again and the stick does what it always did.
 
-> **Status:** seen working in the game on build 6.498.592.0, in an Audi RS 6 Avant and a Ferrari F50. Later recordings also show it in an Audi RS 4 Avant, Audi RS 3 Sedan, BAC Mono and Aston Martin Valkyrie. 0.5.2 was used for a four-minute drive in the RS 3 and the Valkyrie. 0.5.3 only adds safety checks; it passes the tests in a stand-in game but was not yet seen in Forza.
+> **Status:** seen working in the game on build 6.498.592.0, in an Audi RS 6 Avant and a Ferrari F50. Later recordings also show it in an Audi RS 4 Avant, Audi RS 3 Sedan, BAC Mono and Aston Martin Valkyrie. 0.5.2 was used for a four-minute drive in the RS 3 and the Valkyrie. 0.5.3 was used for a nine-minute session with four more cars.
 >
 > **Tested on one PC only. Not yet tested on a regular Steam or Microsoft Store install, or with the anti-cheat active.** If you try it there, please tell me how it goes.
 
