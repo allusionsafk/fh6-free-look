@@ -1,0 +1,26 @@
+name: Something does not work
+description: Free Look stays off, looks wrong, or the game closes.
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Free Look, ReShade and game versions
+      placeholder: 0.5.4, ReShade 6.9.1, game 6.498.592.0
+    validations:
+      required: true
+  - type: input
+    id: pad
+    attributes:
+      label: Controller, and Steam Input or DS4Windows if you use one
+  - type: textarea
+    id: seen
+    attributes:
+      label: What happens, and in which car?
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Lines with "Free Look" from ReShade.log
+      description: Remove your user name if it is in a folder name.
+      render: text

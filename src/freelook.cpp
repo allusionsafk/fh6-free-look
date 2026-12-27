@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 ALLUSIONS
+//
 // FH6 Free Look: a ReShade add-on. Click the right stick (R3) in a driver's view to look around with it, over the shoulder included.
 //
 // How it works. Forza keeps one camera object. The renderer asks it for the view through three small functions. This add-on gives that one
@@ -235,6 +238,8 @@ void onPresent(reshade::api::effect_runtime *) {
     buzz(t);
     static bool told; if (!writeBack && !told) { told = true; say("The game builds on its own last view, so only the drawn view is turned."); }
 }
+// The game closes its picture while the stick is still held: let go of the arrow key, or Windows keeps it pressed after the game is gone.
+void onEnd(reshade::api::effect_runtime *) { Turn one; if (one.mine) look(0, 0, false); }
 void onOverlay(reshade::api::effect_runtime *) {
     Turn one; if (!one.mine) return;
     ImGui::TextWrapped("%s", headline.c_str()); if (guard.blocked && exists(guard.off) && ImGui::Button("Try again")) { DeleteFileW(guard.off.c_str()); state("Free look will try again the next time you start the game."); } ImGui::TextWrapped("Camera: %s   Free look: %s   Controller: %s", camName.empty() ? "-" : camName.c_str(), freeOn ? "on" : "off", pad.use >= 0 ? "found" : "none"); bool c = false;
@@ -245,7 +250,7 @@ void loadSettings() { auto f = [](const char *k, float &v, float a, float b) { r
 } // namespace
 
 BOOL WINAPI DllMain(HMODULE m, DWORD why, LPVOID ending) {
-    if (why == DLL_PROCESS_ATTACH) { self = m; DisableThreadLibraryCalls(m); if (!reshade::register_addon(m)) return FALSE; loadSettings(); reshade::register_event<reshade::addon_event::reshade_present>(onPresent); reshade::register_overlay(nullptr, onOverlay); }
+    if (why == DLL_PROCESS_ATTACH) { self = m; DisableThreadLibraryCalls(m); if (!reshade::register_addon(m)) return FALSE; loadSettings(); reshade::register_event<reshade::addon_event::reshade_present>(onPresent); reshade::register_event<reshade::addon_event::destroy_effect_runtime>(onEnd); reshade::register_overlay(nullptr, onOverlay); }
     else if (why == DLL_PROCESS_DETACH) { if (!ending) { if (glance.dir) key(glance.dir, false); detach(); guardDone(0); guardDone(1); } reshade::unregister_addon(m); } // at the end of the game Windows clears everything itself; the busy file stays, because a silent close looks just like this (see Guard)
     return TRUE;
 }
