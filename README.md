@@ -2,7 +2,7 @@
 
 Look around inside the car in Forza Horizon 6. Click the right stick (R3) in the driver's view, then use the stick: mirrors, blind spots, up, down, and over your shoulder out of the back. Click again and the stick does what it always did.
 
-> **Status:** seen working in the game on build 6.498.592.0, in an Audi RS 6 Avant and a Ferrari F50. Later recordings also show it in an Audi RS 4 Avant, Audi RS 3 Sedan, BAC Mono and Aston Martin Valkyrie. 0.5.2 was used for a four-minute drive in the RS 3 and the Valkyrie. 0.5.3 was used for a nine-minute session with four more cars.
+> **Status:** seen working in the game on build 6.498.592.0, in an Audi RS 6 Avant and a Ferrari F50. Later recordings also show it in an Audi RS 4 Avant, Audi RS 3 Sedan, BAC Mono and Aston Martin Valkyrie. 0.5.2 was used for a four-minute drive in the RS 3 and the Valkyrie. A nine-minute session involved four more cars, but free look use in each was not confirmed. In a stationary 0.5.3 test on this PC, a virtual Xbox controller toggled free look with R3 and the right stick turned the view; focus loss interrupted the end. 0.5.4 only changes when the add-on switches itself off after the game closed early. It has run in Forza on the same PC with a PS4 controller through DS4Windows: R3 turned free look on and the right stick worked. The new switch-off rule itself was only tested in a stand-in game.
 >
 > **Tested on one PC only. Not yet tested on a regular Steam or Microsoft Store install, or with the anti-cheat active.** If you try it there, please tell me how it goes.
 
@@ -19,7 +19,7 @@ Look around inside the car in Forza Horizon 6. Click the right stick (R3) in the
 
 It starts with the game. No other program and no window. To remove it, delete `FreeLook.addon64` (and `FreeLook.off` or `FreeLook.busy` if they are there) and put the three Look actions back.
 
-If the game closes while free look is starting, it stays off from then on. That also happens if you quit within about a minute of starting. While it is off, the right stick does not look around unless you put the three Look actions back. Press Home, **Add-ons**, **FH6 Free Look**, **Try again** to give it another go.
+If the game closes twice in a row while free look is getting started, it stays off from then on. That also happens if you quit twice in a row within about a minute of starting, or within half a minute of your first R3 click. (Up to 0.5.3, once was enough.) While it is off, the right stick does not look around unless you put the three Look actions back. Press Home, **Add-ons**, **FH6 Free Look**, **Try again** to give it another go.
 
 ## Use
 
@@ -40,11 +40,12 @@ It does not change the game's files or its program, on disk or in memory, and th
 
 When you look back, your head comes forward off the seat, or the headrest would fill the view. It does not lean sideways, so it stays inside the window. The amount was chosen with a separate calculation over the cabins of a quarter of the game's cars, which is not included here.
 
-The game leaves out seats, rear doors or the rear wall in many cars' driver's view, because nobody could look back. [Real Mirrors](https://github.com/allusionsafk/fh6-real-mirrors) 0.4 and later switches them on. Without it you will see holes in some cars.
+The game leaves out seats, rear doors or the rear wall in many cars' driver's view, because nobody could look back. [Real Mirrors](https://github.com/allusionsafk/fh6-real-mirrors) 0.4.2 and later switches them on. Without it you will see holes in some cars.
 
 ## Not known yet
 
 - How it looks in other cars, and whether it works on a regular Steam or Microsoft Store install.
+- Whether Windows Smart App Control lets it load. The file is not signed.
 - In some menus the right stick may move the selection, because the add-on presses the arrow keys.
 - Online, the world keeps moving behind the pause menu, so free look may keep the right stick there. Click R3 before opening a menu.
 
@@ -54,7 +55,7 @@ It runs inside the game and changes what the camera returns. Forza's Code of Con
 
 ## Build and test
 
-`build.cmd` needs the free Visual Studio Build Tools. `test\build.cmd`, then `python test\run.py <path to ReShade's dxgi.dll>` runs the add-on in a stand-in game. The `pad` test also needs DS4Windows.
+`build.cmd` needs the free Visual Studio Build Tools. `test\build.cmd`, then `python test\run.py <path to ReShade's dxgi.dll>` runs the add-on in a stand-in game. The `pad` test also needs DS4Windows running, or `VIGEM_DLL` set to the path of its `Nefarius.ViGEm.Client.dll`.
 
 ## Credits
 

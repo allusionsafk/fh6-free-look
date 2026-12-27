@@ -6,7 +6,7 @@
 // Nothing in the game's files, its program or Windows is changed, on disk or in memory: only that one object. Version 0.4 also changed the
 // table through which the game reads the controller, and the game closed at the splash screen, probably because of that. So this version leaves that alone, and the
 // three Look actions have to be taken off the right stick in the game's settings. With free look off, the add-on presses the look keys instead.
-// If a start fails while the add-on is busy, it stays off the next time (see Guard).
+// If the game ends twice in a row while the add-on is getting started, the add-on stays off after that (see Guard).
 //
 // The layout of the camera object and the idea of giving it its own function table come from HorizonLens (github.com/DVS-code/HorizonLens-FH6), GPL-3.0.
 // Thank you. This file is GPL-3.0 as well.
@@ -177,31 +177,47 @@ void look(double x, double y, bool mayStart) { // easier to hold than to start, 
     if (!glance.dir && !mayStart) d = 0; if (d == glance.dir) return; if (glance.dir) key(glance.dir, false); glance.dir = d; if (d) key(d, true);
 }
 
-// ---- Guard: a start that fails while the add-on is busy must not fail twice ----
-// A small file beside the add-on says "busy". It goes away once things have run well for a while. If it is still there at the next start, that start ended badly.
-struct { std::wstring busy, off; double until = 0; bool blocked = false; } guard; HMODULE self;
+// ---- Guard: what fails twice in a row must not fail a third time ----
+// The game ends without telling add-ons, so somebody closing it looks just like a crash. The small file FreeLook.busy holds two digits: how many times in a row the
+// game ended [0] while the add-on was starting or taking hold of a new camera, and [1] just after the first R3 click. Each goes back to 0 once that part has run well for a while.
+// One early end means nothing, two in a row switch the add-on off (FreeLook.off) until someone clicks Try again.
+struct { std::wstring busy, off; int ends[2]{}; double until[2]{}; bool blocked = false; } guard; HMODULE self;
 bool exists(const std::wstring &f) { return GetFileAttributesW(f.c_str()) != INVALID_FILE_ATTRIBUTES; }
-void guardStart() { wchar_t b[MAX_PATH]; GetModuleFileNameW(self, b, MAX_PATH); std::wstring d = b; d = d.substr(0, d.rfind(L'.')); guard.busy = d + L".busy"; guard.off = d + L".off"; if (exists(guard.busy)) MoveFileExW(guard.busy.c_str(), guard.off.c_str(), MOVEFILE_REPLACE_EXISTING); guard.blocked = exists(guard.off); }
-bool guardBusy(double until) { HANDLE h = CreateFileW(guard.busy.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr); guard.until = std::max(guard.until, until); if (h == INVALID_HANDLE_VALUE) return false; CloseHandle(h); return true; }
-void guardDone() { if (guard.until) DeleteFileW(guard.busy.c_str()); guard.until = 0; }
+double guardTime(double seconds) { return testing() ? seconds / 20 : seconds; }
+bool guardSave() {
+    if (!guard.ends[0] && !guard.ends[1]) { DeleteFileW(guard.busy.c_str()); return true; }
+    HANDLE h = CreateFileW(guard.busy.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr); if (h == INVALID_HANDLE_VALUE) return false;
+    char b[2] = {(char)('0' + std::min(guard.ends[0], 9)), (char)('0' + std::min(guard.ends[1], 9))}; DWORD n = 0; bool ok = WriteFile(h, b, 2, &n, nullptr) && n == 2; CloseHandle(h); return ok;
+}
+void guardStart() {
+    wchar_t p[MAX_PATH]; GetModuleFileNameW(self, p, MAX_PATH); std::wstring d = p; d = d.substr(0, d.rfind(L'.')); guard.busy = d + L".busy"; guard.off = d + L".off";
+    if (exists(guard.busy)) { // an empty or unreadable file (0.5.3 and older wrote empty ones) counts as one early end
+        char b[2] = {'1', '0'}; DWORD n = 0; HANDLE h = CreateFileW(guard.busy.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (h != INVALID_HANDLE_VALUE) { char r[2]; if (ReadFile(h, r, 2, &n, nullptr) && n == 2 && r[0] >= '0' && r[0] <= '9' && r[1] >= '0' && r[1] <= '9') b[0] = r[0], b[1] = r[1]; CloseHandle(h); }
+        guard.ends[0] = b[0] - '0'; guard.ends[1] = b[1] - '0'; if (guard.ends[0] > 1 || guard.ends[1] > 1) MoveFileExW(guard.busy.c_str(), guard.off.c_str(), MOVEFILE_REPLACE_EXISTING);
+    }
+    guard.blocked = exists(guard.off);
+}
+bool guardBusy(int part, double until) { if (!guard.until[part]) guard.ends[part]++; guard.until[part] = std::max(guard.until[part], until); return guardSave(); }
+void guardDone(int part) { if (!guard.until[part]) return; guard.until[part] = 0; guard.ends[part] = 0; guardSave(); }
 
 // ---- once per picture ----
 Look head; bool freeOn = false, menu = false; WORD was = 0; double lastT = 0, menuAt = 0, still = 0; unsigned movedAt = 0; std::string camName; bool stickTold = false; double pushedAt = -9;
 double clock_() { static LARGE_INTEGER f; if (!f.QuadPart) QueryPerformanceFrequency(&f); LARGE_INTEGER c; QueryPerformanceCounter(&c); return (double)c.QuadPart / f.QuadPart; }
-bool focused() { DWORD p = 0; GetWindowThreadProcessId(GetForegroundWindow(), &p); return testing() || p == GetCurrentProcessId(); }
+bool focused() { DWORD p = 0; GetWindowThreadProcessId(GetForegroundWindow(), &p); static auto fake = testing() ? (bool (*)())GetProcAddress(GetModuleHandleW(nullptr), "TestFocus") : nullptr; return testing() ? !fake || fake() : p == GetCurrentProcessId(); }
 SRWLOCK turnLock = SRWLOCK_INIT; struct Turn { bool mine = TryAcquireSRWLockExclusive(&turnLock); ~Turn() { if (mine) ReleaseSRWLockExclusive(&turnLock); } }; // the game shows pictures from more than one thread: one at a time, the other skips its turn
 void onPresent(reshade::api::effect_runtime *) {
     Turn one; if (!one.mine) return;
     double t = clock_(), dt = std::clamp(t - lastT, 0.0, 0.1); lastT = t; frames++;
     if (!searched) {
-        searched = true; guardStart(); if (guard.blocked) { state("Off, because the game closed the last time while free look was still starting. If you closed it yourself, that is fine: click Try again to use it from the next start. Until then, the right stick needs its three Look actions back."); return; }
-        if (!guardBusy(t + 60)) { guard.blocked = true; state("Off, because it cannot write its small safety file in the game folder."); return; } findCode((const char *)GetModuleHandleW(nullptr)); if (codes.empty()) { guardDone(); state("This game version stores its camera differently, so free look is off. It needs an update. Until then, the right stick needs its three Look actions back."); return; }
+        searched = true; guardStart(); if (guard.blocked) { state("Off, because the game closed twice in a row while free look was getting started. If you closed it yourself, that is fine: click Try again to use it from the next start. Until then, the right stick needs its three Look actions back."); return; }
+        if (!guardBusy(0, t + guardTime(60))) { guard.blocked = true; state("Off, because it cannot write its small safety file in the game folder."); return; } findCode((const char *)GetModuleHandleW(nullptr)); if (codes.empty()) { guardDone(0); state("This game version stores its camera differently, so free look is off. It needs an update. Until then, the right stick needs its three Look actions back."); return; }
         char b[90]; snprintf(b, 90, "Camera code found: %d table(s), %d functions.", (int)codes.size(), codes[0].n); say(b);
     }
     if (guard.blocked || codes.empty()) return;
-    if (guard.until && t > guard.until) { guardDone(); say("Running well."); }
+    for (int p = 0; p < 2; p++) if (guard.until[p] && t > guard.until[p]) { guardDone(p); say("Running well."); }
     if (cam && peek<void *>(cam) != copy + 1) { cam = nullptr; head = Look(); aYaw = aPitch = 0; say("The game made a new camera."); }
-    if (!cam) { look(0, 0, false); camName.clear(); state("Looking for the camera. It appears once you are driving. If it never does, this game version is not supported."); if (char *o = cfg.enabled ? findCamera(t) : nullptr) { guardBusy(t + 20); attach(o); if (cam) state("Ready. Click the right stick in the driver's view."); } if (!cam) return; }
+    if (!cam) { look(0, 0, false); camName.clear(); state("Looking for the camera. It appears once you are driving. If it never does, this game version is not supported."); if (char *o = cfg.enabled ? findCamera(t) : nullptr) { guardBusy(0, t + guardTime(20)); attach(o); if (cam) state("Ready. Click the right stick in the driver's view."); } if (!cam) return; }
     if (std::string n = cameraName(cam); n != camName) { camName = n; say("Camera: " + n); }
     bool seat = camName == "DriverCam" || camName == "NoWheelDriverCam", driving = seat || camName == "FollowCam" || camName == "FollowCam2" || camName == "FollowCamExtended" || camName == "Hood" || camName == "BumperHigh";
     readPads(t); WORD now = pad.s.wButtons, hit = now & ~was; was = now;
@@ -209,7 +225,7 @@ void onPresent(reshade::api::effect_runtime *) {
     if (hit & (XINPUT_GAMEPAD_START | XINPUT_GAMEPAD_BACK)) { menu = !menu || t - menuAt < 0.7; menuAt = t; still = 0; } else if (menu && (hit & XINPUT_GAMEPAD_B)) menuAt = std::max(menuAt, t - 0.4), still = -1;
     unsigned mv = moving; if (menu && t - menuAt > 0.7) { still = mv != movedAt ? still + dt : (still < 0 ? still : 0); if (still > 0.3 || still < 0) menu = false; } movedAt = mv;
     bool can = cfg.enabled && seat && !menu && focused();
-    if (can && (hit & XINPUT_GAMEPAD_RIGHT_THUMB)) { freeOn = !freeOn; static bool first = true; if (first) { first = false; guardBusy(t + 30); } say(freeOn ? "Free look on" : "Free look off"); if (cfg.buzz) buzzLeft = freeOn ? 1 : 2; }
+    if (can && (hit & XINPUT_GAMEPAD_RIGHT_THUMB)) { freeOn = !freeOn; static bool first = true; if (first) { first = false; guardBusy(1, t + guardTime(30)); } say(freeOn ? "Free look on" : "Free look off"); if (cfg.buzz) buzzLeft = freeOn ? 1 : 2; }
     double x = pad.s.sThumbRX / 32767.0, y = pad.s.sThumbRY / 32767.0, r = sqrt(x * x + y * y), dead = 0.15, ty = 0, tp = 0;
     if (can && freeOn && r > dead) { double k = pow(std::min(1.0, (r - dead) / (1 - dead)), cfg.curve) / r; ty = x * k * cfg.side * DEG; tp = y * k * (cfg.invert ? -1 : 1); tp *= (tp > 0 ? cfg.up : cfg.down) * DEG; }
     if (cfg.enabled && !menu && focused() && !(seat && freeOn)) look(x, y, driving); else look(0, 0, false);
@@ -230,6 +246,6 @@ void loadSettings() { auto f = [](const char *k, float &v, float a, float b) { r
 
 BOOL WINAPI DllMain(HMODULE m, DWORD why, LPVOID ending) {
     if (why == DLL_PROCESS_ATTACH) { self = m; DisableThreadLibraryCalls(m); if (!reshade::register_addon(m)) return FALSE; loadSettings(); reshade::register_event<reshade::addon_event::reshade_present>(onPresent); reshade::register_overlay(nullptr, onOverlay); }
-    else if (why == DLL_PROCESS_DETACH) { if (!ending) { if (glance.dir) key(glance.dir, false); detach(); guardDone(); } reshade::unregister_addon(m); } // at the end of the game Windows clears everything itself; the busy file stays, because a silent close looks just like this
+    else if (why == DLL_PROCESS_DETACH) { if (!ending) { if (glance.dir) key(glance.dir, false); detach(); guardDone(0); guardDone(1); } reshade::unregister_addon(m); } // at the end of the game Windows clears everything itself; the busy file stays, because a silent close looks just like this (see Guard)
     return TRUE;
 }

@@ -36,7 +36,8 @@ extern const void *const table2[] = {locator, R4, R4, R4, gView, gRet, R20, R20,
 enum { SV = 12, SF = 54, SD = 55 };
 struct alignas(16) Cam { char b[0x800]; }; volatile Cam *gCam = nullptr; // the global the add-on should find
 struct Entry { char s[16]; size_t len, cap; char pad[24]; void *obj, *ctl; }; static Entry list[24]; static char dummy[24][64]; static char longName[] = "NoWheelDriverCam";
-XINPUT_GAMEPAD script{}; extern "C" __declspec(dllexport) DWORD WINAPI TestPad(DWORD i, XINPUT_STATE *s) { static DWORD n; if (i) return ERROR_DEVICE_NOT_CONNECTED; s->dwPacketNumber = n++; s->Gamepad = script; return 0; }
+bool unplugged = false, away = false; extern "C" __declspec(dllexport) bool TestFocus() { return !away; } // the controller is gone; another window is in front
+XINPUT_GAMEPAD script{}; extern "C" __declspec(dllexport) DWORD WINAPI TestPad(DWORD i, XINPUT_STATE *s) { static DWORD n; if (i || unplugged) return ERROR_DEVICE_NOT_CONNECTED; s->dwPacketNumber = n++; s->Gamepad = script; return 0; }
 void setup(Cam *c, const void *const *t, int active) {
     memset(c, 0, sizeof *c); const char *names[24] = {"FollowCam", "FollowCam2", "DriverCam", nullptr, "Hood", "BumperHigh"};
     for (int i = 0; i < 24; i++) { auto &e = list[i]; memset(&e, 0, sizeof e); std::string n = names[i] ? names[i] : "Cam" + std::to_string(i); if (i == 3) { *(char **)e.s = longName; e.len = 16; e.cap = 31; } else { memcpy(e.s, n.c_str(), n.size()); e.len = n.size(); e.cap = 15; } e.obj = dummy[i]; }
@@ -72,7 +73,10 @@ int main(int argc, char **argv) {
         sc->Present(0, 0); QueryPerformanceCounter(&c); double left = T - (double)(c.QuadPart - c0.QuadPart) / f.QuadPart; if (left > 0) Sleep((DWORD)(left * 1000)); else T -= left; } };
     auto stick = [&](double x, double y) { script.sThumbRX = (SHORT)(x * 32767); script.sThumbRY = (SHORT)(y * 32767); }; auto press = [&](WORD b) { script.wButtons = b; step(0.08); script.wButtons = 0; step(0.08); };
     auto still = [&](const char *w) { check(fabs(seenYaw) < 0.01 && fabs(seenPitch) < 0.01 && fabs(eye[0]) + fabs(eye[1]) + fabs(eye[2]) < 1e-6, w, seenYaw); };
+    // The game ends without a goodbye, as the real one does. "die": right after the start. "r3die": after R3, once the start itself has run well (argv[2] seconds).
     if (mode == "die") { step(1); TerminateProcess(GetCurrentProcess(), 9); }
+    if (mode == "r3die") { step(argc > 2 ? atof(argv[2]) : 5); press(XINPUT_GAMEPAD_RIGHT_THUMB); step(0.5); TerminateProcess(GetCurrentProcess(), *(const void *const **)gCam != table1 + 1 ? 9 : 8); } // 8: it was off
+    if (mode == "well") { step(5); press(XINPUT_GAMEPAD_RIGHT_THUMB); step(3); TerminateProcess(GetCurrentProcess(), *(const void *const **)gCam != table1 + 1 ? 9 : 8); }
     step(2.5); bool hooked = *(const void *const **)gCam != table1 + 1; if (mode == "blocked") { check(!hooked, "after a failed start the add-on leaves the game alone"); press(XINPUT_GAMEPAD_RIGHT_THUMB); stick(1, 0); step(1); still("and changes nothing"); check(!keyCount, "and presses nothing"); } else check(hooked, "the add-on found the camera");
     if (mode == "drive") {
         stick(1, 0); step(1); still("free look off: the view is the game's own"); check(keyDir == 2, "and the game's look right key is held", keyDir); stick(-1, 0); step(0.2); check(keyDir == 1, "left", keyDir); stick(0, -1); step(0.2); check(keyDir == 3, "back", keyDir); stick(0, 1); step(0.2); check(!keyDir, "pushing up presses nothing"); stick(0, 0); step(0.2); check(!keyDir, "letting go lets the key go"); int keys0 = keyCount;
@@ -88,6 +92,10 @@ int main(int argc, char **argv) {
         press(XINPUT_GAMEPAD_BACK); frozen = true; step(1); press(XINPUT_GAMEPAD_B); step(1.6); check(seenYaw > 149, "map closed with B while parked: works again", seenYaw); step(1); stick(-0.8, 0); step(1); check(seenYaw < -80, "parked, nothing moving: still follows the stick", seenYaw); frozen = false;
         rewrite = false; stick(1, 0); step(1.7); { alignas(16) float m[16]; (*(G **)gCam)[SV](gCam, m); } stick(0, 0); step(1.7); float *raw = (float *)(gCam->b + 0x650); alignas(16) float m[16]; pose(yaw, p, m); rewrite = true; step(0.1); still("a camera the game does not refresh: follows and returns"); (void)raw;
         stick(1, 0); step(1); { std::lock_guard k(busy); setup(&B, table2, 2); gCam = &B; memset(&A, 0, sizeof A); } step(4.5); check(*(const void *const **)&B != table2 + 1, "a new camera of the other kind is found by itself"); step(1); check(seenYaw > 149, "and works", seenYaw);
+    } else if (mode == "lost") {
+        press(XINPUT_GAMEPAD_RIGHT_THUMB); stick(1, 0); step(1); check(seenYaw > 149, "looking right", seenYaw); away = true; step(1.7); still("another window in front: faces forward, stick still held"); press(XINPUT_GAMEPAD_RIGHT_THUMB); step(0.3); check(!keyDir, "and presses nothing"); away = false; step(1.7); check(seenYaw > 149, "back in the game: still on, follows again", seenYaw);
+        unplugged = true; step(1.7); still("controller gone while looking: faces forward"); check(!keyDir, "and holds no key"); unplugged = false; step(4); check(seenYaw > 149, "controller back: works again", seenYaw); stick(0, 0); step(0.3); press(XINPUT_GAMEPAD_RIGHT_THUMB); step(1.7); still("R3: off again");
+        stick(1, 0); step(0.3); check(keyDir == 2, "off: the stick holds the look right key", keyDir); away = true; step(0.2); check(!keyDir, "another window in front: the key is let go", keyDir); away = false; step(0.3); unplugged = true; step(0.2); check(!keyDir, "controller gone: the key is let go", keyDir); unplugged = false; stick(0, 0); step(0.2);
     } else if (mode == "feedback") { feedback = true; spin = 0; press(XINPUT_GAMEPAD_RIGHT_THUMB); stick(1, 0); step(2); double a = seenYaw; step(1); check(fabs(seenYaw - a) < 1 && fabs(a - 150) < 1, "a game that builds on its own last view does not start spinning", a);
     } else if (mode == "pad") { // a real (virtual) controller, driven by run.py
         double xi = 0, look = 0; bool had = false; for (int i = 0; i < 560; i++) { step(0.0125); if (gp) had = true; look = std::max(look, seenYaw); if (fabs(seenYaw) > 5) xi = std::max(xi, fabs(gameSees.sThumbRX / 32767.0)); }
