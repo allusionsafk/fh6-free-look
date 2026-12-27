@@ -4,7 +4,7 @@ Look around inside the car in Forza Horizon 6. Click the right stick (R3) in the
 
 > **Status:** seen working in the game on build 6.498.592.0, in an Audi RS 6 Avant and a Ferrari F50. Later recordings also show it in an Audi RS 4 Avant, Audi RS 3 Sedan, BAC Mono and Aston Martin Valkyrie. 0.5.2 was used for a four-minute drive in the RS 3 and the Valkyrie. A nine-minute session involved four more cars, but free look use in each was not confirmed. In a stationary 0.5.3 test on this PC, a virtual Xbox controller toggled free look with R3 and the right stick turned the view; focus loss interrupted the end. 0.5.4 only changes when the add-on switches itself off after the game closed early. It has run in Forza on the same PC with a PS4 controller through DS4Windows: R3 turned free look on and the right stick worked. The new switch-off rule itself was only tested in a stand-in game.
 >
-> **Tested on one PC only. Not yet tested on a regular Steam or Microsoft Store install, or with the anti-cheat active.** If you try it there, please tell me how it goes.
+> **Tested on one PC only.** The game has an anti-cheat, and I can't tell you how it reacts to this. If you try it, please tell me how it goes on yours.
 
 ![Looking back while driving](docs/looking-back.jpg)
 
@@ -44,7 +44,7 @@ The game leaves out seats, rear doors or the rear wall in many cars' driver's vi
 
 ## Not known yet
 
-- How it looks in other cars, and whether it works on a regular Steam or Microsoft Store install.
+- How it looks in other cars, and how it runs on other PCs.
 - Whether Windows Smart App Control lets it load. The file is not signed.
 - In some menus the right stick may move the selection, because the add-on presses the arrow keys.
 - Online, the world keeps moving behind the pause menu, so free look may keep the right stick there. Click R3 before opening a menu.
